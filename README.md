@@ -1,13 +1,13 @@
-<h1 align="center">
+<p align="center">
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.png">
   <img src="docs/assets/banner.webp" width="100%" alt="Blood Bar. A drop falls onto black glass, spreads into a pool, and the name stands up out of it in wet red letters.">
 </picture>
-</h1>
+</p>
 
-## 简体中文
+<h1 align="center">🩸 Blood Bar · 液态任务栏中文增强版</h1>
 
-**[下载中文版 bloodbar.exe](https://github.com/yaoiyiXu/blood-bar/releases/latest/download/bloodbar.exe)** · [发行说明和校验值](https://github.com/yaoiyiXu/blood-bar/releases/latest)
+**[下载中文版 bloodbar.exe](https://github.com/yaoiyiXu/blood-bar-zh/releases/latest/download/bloodbar.exe)** · [发行说明和校验值](https://github.com/yaoiyiXu/blood-bar-zh/releases/latest)
 
 本分支基于上游 0.3.6。打开 **设置 → 动画与字体**，选择「生动」并开启「在音乐栏上沿显示动态波形」。48 根柱子从右向左显示近期音量峰值。波形来源默认为系统输出，也可选择麦克风或混合。混合模式显示两路较高的峰值。灵敏度可选自动、1 倍、2 倍或 4 倍，仅影响显示。麦克风模式无需播放音乐，只读取设备电平，不保存音频。
 
