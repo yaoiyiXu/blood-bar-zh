@@ -5,6 +5,12 @@
 </picture>
 </h1>
 
+## 简体中文
+
+首次启动时，在配置向导第一页的 **Language / 语言** 中选择 **简体中文**。使用中可右击任务栏空白处，依次选择 **Settings → Appearance → Language / 语言**。切换立即生效，下次启动时保留。切回英文请打开 **设置 → 外观 → 语言 → English**。
+
+此分支汉化了配置向导、设置页、任务栏菜单和快捷设置。搜索指令、部分动态提示和其他面板仍使用英文。下方原作者的下载链接指向上游英文版。从本分支构建请参阅 [Build it](#build-it)。翻译和测试分别见 [language.blood](language.blood) 与 [language_tests.blood](language_tests.blood)。
+
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
 
