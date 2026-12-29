@@ -1,0 +1,104 @@
+/// The volume of the program that plays the song, in the panel of the song. Not that of the PC: everything else stays as loud as it is.
+/// Windows has one for each program, so for a video in a browser it is that of the whole browser.
+namespace bloodbar
+
+/// Which of the programs that make sound belong to the player `id`, as Windows calls it. `file` is that player's program when it is on the bar.
+/// Its helpers count too. None is better than a wrong one.
+pub fn own_voices(voices: Vec<Voice>, id: str, file: str) -> Vec<u64> {
+    let low = id.lower().replace("~", "=")
+    if low == "" { return [] }
+    let out: Vec<u64> = []
+    for i in 0..voices.len() { if voices[i].id == low || (file != "" && voices[i].file == file) { out.push(i) } }
+    // Without a window on the bar: by its file, or by a name that is in there, as `opera` is in OperaSoftware.OperaGXWebBrowser.
+    if out.len() == 0 { for i in 0..voices.len() { if voices[i].file == low || voices[i].file.ends_with("\\$low") { out.push(i) } } }
+    if out.len() == 0 && !low.ends_with(".exe") {
+        let best: u64 = 0
+        for i in 0..voices.len() {
+            let name = voices[i].name.lower()
+            if name.len() < 4 || !low.contains(name) || name.len() < best { continue }
+            if name.len() > best { out.clear(); best = name.len() }
+            out.push(i)
+        }
+    }
+    let home = if out.len() == 0 { "" } else { own_folder(voices[out[0]].file) }
+    // A helper lies beside the program, or somewhere in a folder with its name.
+    let name = if out.len() > 0 { voices[out[0]].name.lower() } else if low.ends_with(".exe") { name_of(low) } else { "" }
+    for i in 0..voices.len() { if !out.contains(i) && ((home != "" && voices[i].file.starts_with(home)) || (name.len() > 4 && voices[i].file.contains("\\$name\\"))) { out.push(i) } }
+    out
+}
+/// The folder of a program, when it is one of its own.
+priv fn own_folder(file: str) -> str {
+    let parts = file.split("\\")
+    if parts.len() < 5 || file.contains("\\windows\\") || file.contains("\\windowsapps\\") { return "" }
+    let out = ""
+    for i in 0..parts.len() - 1 { out.push(parts[i]); out.push("\\") }
+    out
+}
+/// Asks Windows which programs make sound now. Only while the panel is open.
+priv fn own_look(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    b.sound.find_voices(b.s)
+    let id = b.mu.app.clone()
+    let (file, name) = match mu_app(b, id) { .Some(i) => (b.apps[i].key.clone(), b.apps[i].name.clone()), .None => ("", mu_name(id)) }
+    b.mu.own = own_voices(b.sound.voices, id, file)
+    b.mu.own_name = name
+}
+priv fn own_there(b: Bar) -> bool { b.mu.own.len() > 0 && b.mu.own[0] < b.sound.voices.len() }
+/// It stands in the upper right corner of the panel, over the name of the song: a sign, the slider and the number.
+priv const OWN_LONG: f64 = 88.0
+priv const OWN_TALL: f64 = 22.0
+/// Where the slider begins, and its middle.
+pub fn own_place(p: Panel) -> (f64, f64) { (p.x + p.half - 18.0 - 46.0 - OWN_LONG, p.y - p.tall + RIM + 4.0 + OWN_TALL / 2.0) }
+/// What is there: 1 the sign, 2 the slider, 0 neither.
+pub fn own_at(p: Panel, x: f64, y: f64) -> u64 {
+    let (from, mid) = own_place(p)
+    if std.f64.abs(y - mid) > 14.0 || x < from - 32.0 || x > from + OWN_LONG + 10.0 { return 0 }
+    if x < from - 9.0 { 1 } else { 2 }
+}
+priv fn own_here(b: Bar) -> u64 { if own_there(b) { own_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, b.py) } else { 0 } }
+priv fn own_draw(mut b: Bar, red: u32, p: Panel, k: f64) needs { Com, std.Unsafe } {
+    if !own_there(b) { return }
+    let ((x, y), level, muted) = (own_place(p), b.sound.voices[b.mu.own[0]].level, b.sound.voices[b.mu.own[0]].muted)
+    b.s.sign(x - 29.0, y - 9.0, 14.0, fade(if muted { DIM } else { BONE }, k), sound_sign(level, muted))
+    b.s.block(x, y - 2.5, OWN_LONG, 5.0, 2.5, fade(0x50efe6dcu32, k))
+    if level > 0.01 { b.s.block(x, y - 2.5, std.f64.max(OWN_LONG * level, 5.0), 5.0, 2.5, fade(if muted { DIM } else { red }, k)) }
+    b.s.block(x + OWN_LONG * level - 6.5, y - 6.5, 13.0, 13.0, 6.5, fade(if muted { DIM } else { BONE }, k))
+    b.s.write(x + OWN_LONG, y - 11.0, 46.0, 22.0, 12.5, 600i32, 2i32, fade(if muted { DIM } else { BONE }, k), percent(level))
+}
+priv fn own_set(mut b: Bar, level: f64) needs { Os, Com, std.Unsafe } {
+    let v = std.f64.clamp(level, 0.0, 1.0)
+    for i in b.mu.own {
+        if i >= b.sound.voices.len() { continue }
+        for p in b.sound.voices[i].volumes { let _ = Com.level(at(p, 3), p, v.to_f32(), 0) }
+        b.sound.voices[i].level = v
+    }
+    // Turning it up also ends the silence.
+    if v > 0.0 && b.mu.own.any({ i => i < b.sound.voices.len() && b.sound.voices[i].muted }) { own_mute(mut b, false) }
+    let now = b.s.now()
+    mu_again(mut b, now)
+}
+priv fn own_mute(mut b: Bar, on: bool) needs { Os, Com, std.Unsafe } {
+    for i in b.mu.own {
+        if i >= b.sound.voices.len() { continue }
+        for p in b.sound.voices[i].volumes { let _ = Com.c2(at(p, 5), p, if on { 1u64 } else { 0u64 }, 0) }
+        b.sound.voices[i].muted = on
+    }
+}
+/// A press on the sign before the slider: silent, and as loud as before with the next.
+priv fn own_press(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if own_here(b) != 1 { return }
+    let on = !b.sound.voices[b.mu.own[0]].muted
+    own_mute(mut b, on)
+    let now = b.s.now()
+    mu_again(mut b, now)
+}
+priv fn own_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    if !mu_open(b) || !own_there(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
+    let (from, _) = own_place(b.sheet.place(b.goo.y - HALF, b.s.wide()))
+    let v = std.f64.clamp((b.px - from) / OWN_LONG, 0.0, 1.0)
+    if std.f64.abs(v - b.sound.voices[b.mu.own[0]].level) >= 0.004 { own_set(mut b, v) }
+}
+/// One notch is 120 and changes two hundredths, as with the volume of the PC.
+priv fn own_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
+    if !own_there(b) { return }
+    own_set(mut b, std.f64.floor(b.sound.voices[b.mu.own[0]].level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
+}

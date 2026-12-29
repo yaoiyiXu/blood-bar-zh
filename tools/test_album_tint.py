@@ -28,7 +28,7 @@ def tint(x, y, foot, tip, height):
 
 class AlbumTint(unittest.TestCase):
     def test_shader_uses_continuous_mask(self):
-        shader = (Path(__file__).resolve().parents[1] / "win/blood.hlsl").read_text()
+        shader = (Path(__file__).resolve().parents[1] / "src/liquid/blood.hlsl").read_text()
         self.assertNotIn("step(T.y - 5, p.y)", shader)
         self.assertIn("lerp(foot * strandMask, island, rim)", shader)
 

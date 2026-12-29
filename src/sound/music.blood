@@ -1,0 +1,138 @@
+/// More for the music and the microphone: where the song is, how it moves, and mute.
+/// The panel of the song is in music_song.blood, the wave and the microphone in music_sound.blood.
+namespace bloodbar
+
+/// Rows of this part have numbers from here on, up to 999 more.
+priv const MU: u64 = 5003000
+priv const MU_WAVE: u64 = MU + 1
+priv const MU_MIC: u64 = MU + 2
+priv const MU_SEEK: u64 = MU + 3
+priv const MU_KNOBS: u64 = MU + 4
+priv const MU_SHOW: u64 = MU + 5
+priv const MU_FOLLOW: u64 = MU + 6
+priv const MU_PLACE: u64 = MU + 7
+priv const MU_VOICE: u64 = MU + 8
+priv const MU_FROM: u64 = MU + 9
+priv const MU_SOURCE: u64 = MU + 11
+priv const MU_GAIN: u64 = MU + 12
+priv const MU_OWN: u64 = MU + 10
+/// Beside the place of a player in the list.
+priv const MU_PLAYER: u64 = MU + 100
+
+pub struct MuState {
+    next: f64
+    // The song when its place was read: where it was, how long it is, both in seconds, when that was, how fast it runs, and whether it can be moved.
+    place: f64, long: f64, first: f64, at: f64, rate: f64, seeks: bool
+    // When to read it next while no panel shows it, until when to read it each second, and until when not at all.
+    deep: f64, soon: f64, trust: f64
+    title: str, artist: str, playing: bool
+    // Where the slider is held, and where to go now, both from 0 to 1. Below 0 is neither.
+    hold: f64, held: str, seek: f64
+    // How far the line under the music was when it was last drawn.
+    line: u64
+    // Who plays, which of `sound.voices` are his, the other players, and title and artist as they fit into the panel.
+    app: str, own: Vec<u64>, own_name: str, players: Vec<(str, str)>, wide_title: str, wide_artist: str
+    // How loud the output is just now, for the wave.
+    meter: u64, meter_of: str, bars: Vec<Spring>, drawn: Vec<u64>, wave_at: f64, wave_next: f64
+    // The same along the edge: the last seconds, the newest at the end, and how high each is drawn. And as blood.
+    trail: Vec<f64>, tall: Vec<u64>, flow: Flow
+    // The voice, see voice.blood: how loud it was last, the blood that follows it, how far its place in the island is open, and until when. `ear` is the meter of the microphone.
+    heard: f64, talk: Flow, voice_at: f64, wide: f64, wide_at: f64, wide_until: f64, voice_next: f64, ear: u64, ear_next: f64, ear_ask: f64
+    // The microphone: 0 there is none, 1 it hears, 2 it is muted.
+    mic: u64, mic_next: f64, quick: bool
+}
+pub fn MuState.new() -> MuState {
+    MuState {
+        next: 0.0, place: 0.0, long: 0.0, first: 0.0, at: 0.0, rate: 1.0, seeks: false, deep: 0.0, soon: 0.0, trust: 0.0, title: "", artist: "", playing: false
+        hold: -1.0, held: "", seek: -1.0, line: 0, app: "", own: [], own_name: "", players: [], wide_title: "", wide_artist: ""
+        meter: 0, meter_of: "", bars: [Spring.at(0.0, 15.0, 0.7), Spring.at(0.0, 21.0, 0.6), Spring.at(0.0, 18.0, 0.65), Spring.at(0.0, 13.0, 0.75)], drawn: [0, 0, 0, 0], wave_at: 0.0, wave_next: 0.0
+        trail: mu_silence(), tall: mu_heights(mu_silence()), flow: Flow.new(), heard: 0.0, talk: Flow.new(), voice_at: 0.0, wide: 0.0, wide_at: 0.0, wide_until: 0.0, voice_next: 0.0, ear: 0, ear_next: 0.0, ear_ask: 0.0
+        mic: 0, mic_next: 0.0, quick: false
+    }
+}
+
+/// Once, when the bar starts.
+priv fn mu_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
+    b.media.want = b.conf.get("player", "")
+    b.mu.mic = mu_mic(b.sound.maker, b.s.m, 9)
+}
+/// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
+priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if b.mu.seek >= 0.0 { mu_go(mut b, now) }
+    // The panel that has just come up is not kept waiting.
+    let quick = quick_open(b)
+    if quick != b.mu.quick { b.mu.quick = quick; if quick { b.mu.mic_next = 0.0 } }
+    if now >= b.mu.mic_next && (quick || b.ear != "" || mu_voiced(b.conf) || mu_input(b)) {
+        b.mu.mic_next = now + if mu_input(b) { 0.25 } else if quick || (mu_voiced(b.conf) && b.ear != "") { 1.0 } else { 3.0 }
+        let mic = mu_mic(b.sound.maker, b.s.m, 9)
+        if mic != b.mu.mic { b.mu.mic = mic; b.stale = true; quick_again(mut b) }
+    }
+    // After the look at the microphone, so that one that was just muted is not drawn.
+    mu_hear(mut b, now)
+    mu_wave(mut b, now)
+    if mu_make_room(mut b, now) { arrange(mut b); b.unwritten = true; b.stale = true }
+    if b.media.playing != b.mu.playing || b.media.title != b.mu.title || b.media.artist != b.mu.artist {
+        b.mu.playing = b.media.playing
+        b.mu.title = b.media.title.clone()
+        b.mu.artist = b.media.artist.clone()
+        b.mu.next = 0.0
+        // Some players tell the place of a new song a little later than its name.
+        b.mu.soon = now + 3.0
+    }
+    if now < b.mu.next { return }
+    b.mu.next = now + 1.0
+    // A bar on another screen may have chosen the player.
+    b.media.want = b.conf.get("player", "")
+    let open = mu_open(b)
+    if !b.media.any() { b.mu.long = 0.0; b.mu.line = 0; if open { shut(mut b) }; return }
+    if (open || now < b.mu.soon || now >= b.mu.deep) && now >= b.mu.trust { mu_read(mut b, now); b.mu.deep = now + 5.0 }
+    if open && !b.sliding { mu_players(mut b); own_look(mut b); mu_again(mut b, now) }
+    let line = mu_line(b, now)
+    if line != b.mu.line { b.mu.line = line; if b.sink.to < 0.5 { b.stale = true } }
+}
+/// Rows for a page of the settings. See PAGE_ in parts.blood.
+priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    if page != PAGE_MOTION { return [] }
+    let on = b.conf.is_on("wave", false)
+    let rows = [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", on), "Uses more of the processor while music plays")]
+    if on { rows.push(pick(MU_PLACE, "Look of the wave", "Cover|Bars|Blood", if mu_edge(b.conf) { 1 } else if mu_bleeds(b.conf) { 2 } else { 0 })) }
+    if on && mu_edge(b.conf) {
+        rows.push(pick(MU_SOURCE, "Wave source", "Output|Mic|Both", mu_source(b.conf)))
+        rows.push(pick(MU_GAIN, "Sensitivity", "Auto|1x|2x|4x", mu_gain(b.conf)))
+    }
+    if on && mu_bleeds(b.conf) { rows.push(pick(MU_FROM, "Swells come from", "Middle|Right", if mu_from_right(b.conf) { 1 } else { 0 })) }
+    rows.push(with_note(Row.switch(MU_VOICE, "Microphone beside the speaker", mu_voiced(b.conf)), "That island moves with your voice. Nothing is recorded"))
+    rows
+}
+/// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
+priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
+    let now = b.s.now()
+    let had_input = mu_input(b)
+    if id == MU_SOURCE { b.conf.put("wave source", "$k"); mu_flat(mut b); b.mu.wave_next = 0.0 }
+    else if id == MU_GAIN { b.conf.put("wave gain", "$k"); mu_seen(mut b); b.stale = true }
+    else if id == MU_WAVE { b.conf.flip("wave", false); b.mu.wave_next = 0.0 }
+    else if id == MU_PLACE { b.conf.put("wave place", if k == 1 { "edge" } else if k == 2 { "blood" } else { "cover" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
+    else if id == MU_FROM { b.conf.put("wave from", if k == 1 { "right" } else { "middle" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
+    else if id == MU_VOICE { b.conf.flip("wave microphone", false); b.mu.heard = 0.0; b.mu.voice_next = 0.0; b.mu.mic_next = 0.0 }
+    else if id == MU_MIC {
+        // What counts is what Windows says afterwards.
+        b.mu.mic = mu_mic(b.sound.maker, b.s.m, if b.mu.mic == 1 { 1 } else { 0 })
+        quick_again(mut b)
+    }
+    else if id == MU_KNOBS { b.media.tell(if k == 0 { .Back } else if k == 1 { .Toggle } else { .Next }, b.s); b.mu.soon = now + 3.0 }
+    else if id == MU_SHOW { mu_show(mut b) }
+    else if id == MU_OWN { own_press(mut b) }
+    else if id == MU_FOLLOW || (id >= MU_PLAYER && id < MU_PLAYER + b.mu.players.len()) {
+        let to = if id == MU_FOLLOW { "" } else { b.mu.players[id - MU_PLAYER].0.clone() }
+        b.conf.put("player", to)
+        b.media.want = to
+        b.media.next = 0.0
+        b.mu.soon = now + 3.0
+        mu_again(mut b, now)
+    }
+    if had_input != mu_input(b) || id == MU_SOURCE {
+        b.mu.voice_next = 0.0
+        b.mu.mic_next = 0.0
+        arrange(mut b)
+    }
+}
