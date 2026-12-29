@@ -1,0 +1,180 @@
+namespace bloodbar
+
+test "the clock of a song" {
+    assert time_left(0.0) == "0:00" && time_left(83.9) == "1:23" && time_left(245.0) == "4:05"
+    assert time_left(3723.0) == "1:02:03" && time_left(-3.0) == "0:00"
+}
+test "a song goes on between two readings" {
+    assert mu_place(10.0, 5.0, 1.0, true, 100.0) == 15.0 && mu_place(10.0, 5.0, 2.0, true, 100.0) == 20.0
+    assert mu_place(10.0, 5.0, 1.0, false, 100.0) == 10.0
+    assert mu_place(98.0, 5.0, 1.0, true, 100.0) == 100.0
+    // Players that never say when they told, and a clock that was put back.
+    assert mu_place(10.0, 13000000000.0, 1.0, true, 100.0) == 10.0 && mu_place(10.0, -4.0, 1.0, true, 100.0) == 10.0
+    assert mu_place(10.0, 1.0, 1.0, true, 0.0) == 0.0
+}
+test "players get a name that can be read" {
+    assert mu_name("Spotify.exe") == "spotify" && mu_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == "Spotify"
+    assert mu_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") == "ZuneMusic" && mu_name("Chrome") == "Chrome"
+    assert mu_name("308046B0AF4A39CB") == "Another player" && mu_name("") == "Another player"
+}
+test "the wave is flat in silence and stays inside" {
+    for i in 0..4u64 {
+        assert mu_bar(i, 0.0, 3.0) == 0.0
+        for k in 0..50u64 { let h = mu_bar(i, 1.0, k.to_f64() * 0.1); assert h > 0.1 && h <= 1.0 }
+    }
+}
+test "the wave, its other place and the microphone are off until they are chosen" {
+    let c = Config.new()
+    assert !c.is_on("wave", false) && !mu_edge(c) && !mu_voiced(c)
+    c.put("wave place", "edge")
+    c.put("wave microphone", "on")
+    // Without the wave the microphone is not asked, whatever else the file says.
+    assert mu_edge(Config.read(c.lines())) && mu_voiced(Config.read(c.lines()))
+    c.flip("wave", false)
+    assert mu_voiced(Config.read(c.lines()))
+    c.put("wave place", "cover")
+    assert !mu_edge(Config.read(c.lines())) && !mu_bleeds(Config.read(c.lines()))
+    c.put("wave place", "blood")
+    assert mu_bleeds(Config.read(c.lines())) && !mu_edge(Config.read(c.lines()))
+    assert !mu_edge(Config.read(["x wave place = nonsense"])) && !mu_voiced(Config.read(["x wave = on", "x wave place = edge", "x wave microphone = maybe"]))
+}
+test "loudness moves along the island and ends in silence" {
+    let t = mu_silence()
+    assert !mu_push(mut t, 0.0) && !mu_push(mut t, -1.0)
+    assert mu_push(mut t, 0.25) && t[MU_TRAIL - 1] == 0.25
+    assert mu_push(mut t, 2.0) && t[MU_TRAIL - 2] == 0.25 && t[MU_TRAIL - 1] == 1.0
+    for _ in 0..MU_TRAIL { let _ = mu_push(mut t, 0.001) }
+    for h in mu_heights(t) { assert h == 0 }
+    assert !mu_push(mut t, 0.0)
+}
+test "the bars along the edge stay inside their room" {
+    for p in [0.0f64, 0.004, 0.01, 0.2, 0.6, 1.0] { let l = mu_level(p, 0.01, 1.0); assert l >= 0.0 && l <= 1.0 }
+    assert mu_level(0.001, 0.0, 0.0) == 0.0 && mu_level(0.01, 0.01, 0.01) < 0.1
+    let t = mu_silence()
+    for i in 0..MU_TRAIL * 2 { let _ = mu_push(mut t, (i % 7).to_f64() / 5.0) }
+    for h in mu_heights(t) { assert h.to_f64() / 2.0 <= MU_RISE }
+    // A tone that stays the same gives the same picture.
+    for _ in 0..MU_TRAIL { let _ = mu_push(mut t, 0.5) }
+    let before = mu_heights(t)
+    assert !mu_push(mut t, 0.5) && mu_heights(t) == before
+}
+test "the row stands on the side of the desktop, also with the bar at the top" {
+    assert mu_foot(200.0, false, 12.0) + 12.0 == 200.0 - HALF + 1.0 && mu_foot(200.0, true, 12.0) == 200.0 + HALF - 1.0
+}
+test "the blood rises with the music, stays in its room and comes to rest" {
+    let f = Flow.new()
+    f.step(0.0, 0.03)
+    assert f.rests()
+    let (top, drops) = (0.0f64, 0u64)
+    for i in 0..400u64 {
+        // Two beats a second.
+        f.step(if i % 16 < 3 { 0.8 } else { 0.06 }, 0.03)
+        for h in f.high { assert h >= 0.0 && h <= 1.0; top = std.f64.max(top, h) }
+        for k in f.flecks { if k.r > 0.0 { drops = drops + 1; assert k.y - k.r > 20.0 - FLOW_ROOM && std.f64.abs(k.x) < 1.0 } }
+    }
+    assert top > 0.5 && drops > 0 && !f.rests()
+    for _ in 0..200u64 { f.step(0.0, 0.03) }
+    assert f.rests()
+}
+test "a slow computer does not break the blood" {
+    let f = Flow.new()
+    for i in 0..100u64 { f.step(if i % 2 == 0 { 1.0 } else { 0.0 }, 0.12); for h in f.high { assert h >= 0.0 && h <= 1.0 } }
+}
+test "calm keeps the wave, lower and without drops, and quick is quicker" {
+    let runs: Vec<(f64, u64)> = []
+    for mood in 0..3u64 {
+        let f = Flow.new()
+        f.mood = mood
+        f.shown = 1.0
+        let (top, drops) = (0.0f64, 0u64)
+        for i in 0..300u64 {
+            f.step(if i % 16 < 3 { 0.8 } else { 0.06 }, 0.03)
+            for k in 0..FLOW { top = std.f64.max(top, f.tall(k)) }
+            for k in f.flecks { if k.r > 0.0 { drops = drops + 1 } }
+        }
+        runs.push((top, drops))
+    }
+    assert runs[2].0 > 1.0 && runs[2].0 > runs[0].0 * 0.35 && runs[2].0 < runs[0].0 * 0.95 && runs[2].1 == 0
+    assert runs[1].0 > 5.0 && runs[1].1 > 0
+}
+test "the voice has numbers of its own" {
+    let f = Flow.new()
+    f.shown = 1.0
+    for _ in 0..4u64 { f.step(0.5, 0.03) }
+    let v = Vec.filled<f32>(NUMBERS, 0.0f32)
+    f.voice(mut v, 300.0, 50.0)
+    assert v[212] == 300.0f32 && v[213] == 50.0f32 && v[164] == 0.0f32 && v[168] == 0.0f32
+    // Its place opens in whole steps and never wider than it is.
+    assert voice_wide(0.0) == 0.0 && voice_wide(1.0) == VOICE_WIDE && voice_wide(3.0) == VOICE_WIDE && voice_wide(0.5) == 15.0
+}
+test "swells come from the right when that is chosen" {
+    let c = Config.new()
+    assert !mu_from_right(c)
+    c.put("wave from", "right")
+    assert mu_from_right(Config.read(c.lines()))
+    let f = Flow.new()
+    f.right = true
+    f.shown = 1.0
+    let drops: u64 = 0
+    for i in 0..300u64 {
+        f.step(if i % 16 < 3 { 0.8 } else { 0.06 }, 0.03)
+        for k in f.flecks { if k.r > 0.0 { drops = drops + 1; assert k.x > -1.0 && k.x < 0.9 && k.vx < 0.0 } }
+    }
+    assert drops > 0
+    let v = Vec.filled<f32>(NUMBERS, 0.0f32)
+    f.numbers(mut v, 300.0, 100.0, 50.0)
+    assert v[203] == 1.0f32 && v[207] == 0.0f32 && v[211] == 0.0f32
+}
+priv fn voice_like(name: str, file: str, id: str) -> Voice { Voice { name: name.clone(), volumes: [], level: 1.0, file: file.clone(), id: id.clone() } }
+test "the volume of the song is that of its player and of nobody else" {
+    let all: Vec<Voice> = [
+        voice_like("Discord", "c:\\u\\me\\discord\\app-1\\discord.exe", ""), voice_like("spotifast", "c:\\u\\me\\spotifast\\spotifast.exe", ""), voice_like("soloist", "c:\\u\\me\\data\\spotifast\\builds\\soloist.exe", "")
+        voice_like("opera", "c:\\u\\me\\opera gx\\opera.exe", ""), voice_like("Spotify", "c:\\program files\\windowsapps\\x\\spotify.exe", "spotifyab.spotifymusic_zpd!spotify"), voice_like("chrome", "c:\\program files\\google\\chrome\\chrome.exe", "")
+    ]
+    // With its helper.
+    assert own_voices(all, "spotifast.exe", "") == [1, 2]
+    assert own_voices([voice_like("soloist", "c:\\u\\me\\spotifast\\builds\\soloist.exe", "")], "spotifast.exe", "") == [0]
+    assert own_voices(all, "OperaSoftware.OperaGXWebBrowser.1630506717", "") == [3]
+    assert own_voices(all, "SpotifyAB.SpotifyMusic_zpd!Spotify", "") == [4]
+    assert own_voices(all, "Chrome", "") == [5]
+    // Firefox has only a number for a name, but its window tells its file.
+    assert own_voices(all, "308046B0AF4A39CB", "").len() == 0 && own_voices(all, "308046B0AF4A39CB", "c:\\u\\me\\opera gx\\opera.exe") == [3]
+    assert own_voices(all, "vlc.exe", "").len() == 0 && own_voices(all, "", "").len() == 0
+}
+test "the volume of the player has its sign and its slider in the upper right corner" {
+    let p = Panel { x: 500.0, y: 400.0, half: 180.0, tall: 120.0 }
+    let (from, y) = own_place(p)
+    assert from + OWN_LONG < p.x + p.half - 40.0 && from > p.x && y - 11.0 > p.y - p.tall && y < p.y - p.tall + 30.0
+    assert own_at(p, from - 20.0, y) == 1 && own_at(p, from, y) == 2 && own_at(p, from + OWN_LONG, y) == 2
+    // The name of the song below it and the cover do nothing.
+    assert own_at(p, from + 20.0, y + 20.0) == 0 && own_at(p, p.x - p.half + 40.0, y) == 0
+    assert sound_sign(0.5, true) != sound_sign(0.5, false)
+}
+
+test "wave input requires explicit selection and persists" {
+    assert mu_source(Config.new()) == 0 && mu_gain(Config.new()) == 0
+    assert mu_source(Config.read(["x wave source = 9"])) == 0
+    let c = Config.new()
+    c.put("wave source", "1")
+    c.put("wave gain", "3")
+    let saved = Config.read(c.lines())
+    assert mu_source(saved) == 1 && mu_gain(saved) == 3
+}
+test "wave modes isolate the selected source and tolerate a missing endpoint" {
+    assert mu_mix(0, 0.2, 0.8) == 0.2
+    assert mu_mix(1, 0.8, 0.2) == 0.2
+    assert mu_mix(2, 0.2, 0.8) == 0.8
+    assert mu_mix(2, 0.8, -1.0) == 0.8
+    assert mu_mix(2, -1.0, 0.4) == 0.4
+}
+
+test "existing wave settings retain bars and fixed display gain" {
+    let c = Config.read(["x wave = on", "x wave gain = 2", "x wave source = 2"])
+    assert mu_edge(c) && mu_gain(c) == 2 && mu_source(c) == 2
+    let levels = Vec.filled<f64>(48, 0.2)
+    assert mu_scaled(levels, 0) == mu_heights(levels)
+    assert mu_scaled(levels, 1)[20] < mu_scaled(levels, 2)[20]
+    assert mu_scaled(levels, 2)[20] < mu_scaled(levels, 3)[20]
+    c.put("wave place", "blood")
+    assert mu_bleeds(c) && !mu_edge(c)
+}
