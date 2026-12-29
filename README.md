@@ -9,13 +9,15 @@
 
 **[下载中文版 bloodbar.exe](https://github.com/yaoiyiXu/blood-bar-zh/releases/latest/download/bloodbar.exe)** · [发行说明和校验值](https://github.com/yaoiyiXu/blood-bar-zh/releases/latest)
 
-本分支源码已同步上游 0.3.7，下载版的功能以发行说明为准。在 **设置 → 动画与字体** 开启「显示音乐动态波形」，可选择封面、柱状或液态样式。主屏的柱状模式保留 48 根音量柱，可选择系统输出、麦克风或混合。混合模式显示两路较高的峰值。灵敏度可选自动、1 倍、2 倍或 4 倍，仅影响显示。麦克风模式无需播放音乐，只读取设备电平，不保存音频。也可单独开启「在扬声器旁显示麦克风」。
+本版基于上游 0.3.8。在开始菜单输入「深色模式」「任务栏」可查找设置，输入「5分钟」或「倒计时10」可启动计时器。剪贴板支持分类和预览，天气默认关闭，开启后会向 Open-Meteo 查询所选地点的天气。
+
+在 **设置 → 动画与字体** 开启「显示音乐动态波形」，可选择封面、柱状或液态样式。主屏的柱状模式保留 48 根音量柱，可选择系统输出、麦克风或混合。混合模式显示两路较高的峰值。灵敏度可选自动、1 倍、2 倍或 4 倍，仅影响显示。麦克风模式无需播放音乐，只读取设备电平，不保存音频。也可单独开启「在扬声器旁显示麦克风」。
 
 本版也修复了使用专辑封面配色时拉丝根部的颜色断层。除下方构建测试外，可在项目根目录用 Python 3 运行 `python tools/test_album_tint.py` 检查颜色过渡。
 
 首次启动时，在配置向导第一页的 **Language / 语言** 中选择 **简体中文**。使用中可右击任务栏空白处，依次选择 **Settings → Appearance → Language / 语言**。切换立即生效，下次启动时保留。切回英文请打开 **设置 → 外观 → 语言 → English**。
 
-此分支汉化了配置向导、设置页、任务栏菜单和快捷设置。搜索指令、部分动态提示和其他面板仍使用英文。下方原作者的下载链接指向上游英文版。从本分支构建请参阅 [Build it](#build-it)。翻译和测试分别见 [language.blood](src/settings/language.blood) 与 [language_tests.blood](tests/language_tests.blood)。
+此分支汉化了配置向导、设置页、任务栏菜单、快捷设置、资源和用量面板、开始菜单搜索、剪贴板、天气及计时器。部分动态提示和其他面板仍使用英文。下方原作者的下载链接指向上游英文版。从本分支构建请参阅 [Build it](#build-it)。翻译和测试分别见 [language.blood](src/settings/language.blood) 与 [language_tests.blood](tests/language_tests.blood)。
 
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
@@ -70,6 +72,8 @@ what goes in the part that is still empty.
 The features, and which of them were tried: [FEATURES.md](FEATURES.md).
 
 <h2 id="make-it-yours"><img src="docs/assets/yours.webp" width="100%" alt="Make it yours"></h2>
+
+Choose **English** or **简体中文** on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. Simplified Chinese covers onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers. Other panels and some status messages remain in English.
 
 The first start puts the bar together with you. Tick an island, and a tendril of blood runs down and forms it. Drag it into any order. To do it again, right-click the bar and choose **Onboarding**.
 
