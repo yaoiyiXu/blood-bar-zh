@@ -31,3 +31,35 @@ test "account names and clipboard text stay literal" {
     s.which = .Clips
     assert ui_row(c, s, 0).note == "On the bar|In its panel"
 }
+
+test "live disk memory and processor labels preserve values" {
+    let c = Config.read(["x language = zh-cn"])
+    let gb = 1073741824.0f64
+    assert ui_capacity(c, 87.5 * gb, 372.0 * gb, true) == "可用 87.5 GB，共 372 GB"
+    assert ui_capacity(c, 16.0 * gb, 31.8 * gb, false) == "16.0 GB / 31.8 GB"
+    assert ui_capacity(Config.new(), 16.0 * gb, 31.8 * gb, false) == "16.0 GB of 31.8 GB"
+    assert ui_measurement(c, "Measuring\u{2026}") == "正在测量…"
+    assert ui_measurement(c, "↓ 3 MB/s") == "↓ 3 MB/s"
+    for label in ["Disks", "Processor", "Memory", "In use", "Working the hardest", "Using the most", "Free up space", "Task Manager", "Network"] { assert ui_label(c, label) != label }
+}
+
+test "limit rows distinguish account labels and generated periods" {
+    let c = Config.read(["x language = zh-cn"])
+    assert ui_window(c, "5h", 300.0) == "5小时"
+    assert ui_window(c, "week", 10080.0) == "每周"
+    assert ui_window(c, "week", 0.0) == "week"
+    assert ui_quota(c, "47%", 9400.0, 100.0) == "已用 47%，2小时35分钟后重置"
+    assert ui_quota(Config.new(), "47%", 9400.0, 100.0) == "47% used, starts over in 2 h 35 min"
+    c.left = true
+    assert ui_quota(c, "93%", 518400.0, 0.0) == "剩余 93%，6天后重置"
+    assert ui_quota(c, "93%", 0.0, 0.0) == "剩余 93%"
+}
+
+test "quota forecasts and checks update in Chinese" {
+    let c = Config.read(["x language = zh-cn"])
+    assert ui_checked(c, 0) == "刚刚" && ui_checked(c, 3) == "3 分钟前"
+    assert zh_duration(3.0) == "不到1分钟" && zh_duration(3600.0) == "1小时"
+    assert quota_pace(Quota { used: 50.0, ends: 9000.0, minutes: 300.0 }, 0.0, true) == "可用至重置"
+    assert quota_pace(Quota { used: 75.0, ends: 9000.0, minutes: 300.0 }, 0.0, true) == "50分钟后用完"
+    assert quota_pace(Quota { used: 100.0, ends: 9000.0, minutes: 300.0 }, 0.0, true) == "已用完"
+}

@@ -125,14 +125,18 @@ priv fn claude_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
     for a in all {
         rows.push(Row.title(a.name))
         for (name, l) in a.windows {
-            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(name, "started over")); continue }
-            let pace = pace_words(l, now)
-            rows.push(Row.meter(0, if name == "" { "Used" } else { name.clone() }, "${used_words(b, l.used)} ${if b.conf.left { "left" } else { "used" }}${if l.ends > 0.0 { ", starts over ${until(l.ends - now)}" } else { "" }}", l.used / 100.0))
-            if pace != "" { rows.push(Row.text("At this pace", pace)) }
+            let label = ui_window(b.conf, name, l.minutes)
+            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(label, ui_label(b.conf, "started over"))); continue }
+            let pace = quota_pace(l, now, chinese(b.conf))
+            rows.push(Row.meter(0, label, ui_quota(b.conf, used_words(b, l.used), l.ends, now), l.used / 100.0))
+            if pace != "" { rows.push(Row.text(ui_label(b.conf, "At this pace"), pace)) }
         }
     }
-    if b.claude.limits.asked > 0.0 { rows.push(Row.text("Claude Code checked", "${((now - b.claude.limits.asked) / 60.0).to_u64()} min ago")) }
-    else { rows.push(Row.text("Claude Code has saved no numbers yet", "")) }
+    if b.claude.limits.asked > 0.0 {
+        let mins = (std.f64.max(now - b.claude.limits.asked, 0.0) / 60.0).to_u64()
+        rows.push(Row.text(ui_label(b.conf, "Claude Code checked"), ui_checked(b.conf, mins)))
+    }
+    else { rows.push(Row.text(ui_label(b.conf, "Claude Code has saved no numbers yet"), "")) }
     Sheet { which: .Claude, rows, wide: 320.0, from }
 }
 
