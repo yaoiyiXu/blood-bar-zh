@@ -51,6 +51,17 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("Customize the quick settings", "自定义快捷设置"),
     ("Islands", "分岛"),
     ("Disk", "磁盘"),
+    ("Disks", "磁盘"),
+    ("Free up space", "清理磁盘空间"),
+    ("In use", "已用"),
+    ("Using the most", "内存占用最高的进程"),
+    ("Working the hardest", "处理器占用最高的进程"),
+    ("Measuring\u{2026}", "正在测量…"),
+    ("Screen time", "屏幕使用时间"),
+    ("started over", "已重置"),
+    ("At this pace", "按当前用量"),
+    ("Claude Code checked", "Claude Code 上次检查"),
+    ("Claude Code has saved no numbers yet", "暂无 Claude Code 用量数据"),
     ("Memory", "内存"),
     ("Processor", "处理器"),
     ("Apps", "应用"),
@@ -283,4 +294,52 @@ priv fn ui_row(c: Config, s: Sheet, i: u64) -> Row {
     if !(r.id >= OP_SEAT && r.id < OP_SEAT + 3) { r.text = zh_label(r.text) }
     if !font { r.note = zh_label(r.note) }
     r
+}
+
+priv fn ui_capacity(c: Config, amount: f64, total: f64, disk: bool) -> str {
+    let (value, size) = (gigabytes(amount), gigabytes(total))
+    if chinese(c) {
+        if disk { return "可用 $value GB，共 $size GB" }
+        return "$value GB / $size GB"
+    }
+    if disk { "$value GB free of $size GB" } else { "$value GB of $size GB" }
+}
+
+priv fn ui_measurement(c: Config, text: str) -> str {
+    if text == "Measuring\u{2026}" { ui_label(c, text) } else { text.clone() }
+}
+
+/// Custom limit labels have no window length. Keep them as entered.
+priv fn ui_window(c: Config, name: str, minutes: f64) -> str {
+    if name == "" {
+        if !chinese(c) { return "Used" }
+        return if c.left { "剩余" } else { "已用" }
+    }
+    if !chinese(c) || minutes <= 0.0 || name != span_name(minutes) { return name.clone() }
+    if minutes < 1440.0 { return "${(minutes / 60.0 + 0.5).to_u64()}小时" }
+    if minutes < 9000.0 { return "${(minutes / 1440.0 + 0.5).to_u64()}天" }
+    if name == "week" { "每周" } else { "每月" }
+}
+
+priv fn zh_duration(seconds: f64) -> str {
+    let m = (std.f64.max(seconds, 0.0) / 60.0 + 0.5).to_u64()
+    if m == 0 { return "不到1分钟" }
+    if m < 60 { return "$m分钟" }
+    if m >= 2880 { return "${m / 1440}天" }
+    if m % 60 == 0 { return "${m / 60}小时" }
+    "${m / 60}小时${m % 60}分钟"
+}
+
+priv fn ui_quota(c: Config, percent: str, ends: f64, now: f64) -> str {
+    if chinese(c) {
+        let word = if c.left { "剩余" } else { "已用" }
+        if ends <= 0.0 { return "$word $percent" }
+        return "$word $percent，${zh_duration(ends - now)}后重置"
+    }
+    "$percent ${if c.left { "left" } else { "used" }}${if ends > 0.0 { ", starts over ${until(ends - now)}" } else { "" }}"
+}
+
+priv fn ui_checked(c: Config, mins: u64) -> str {
+    if !chinese(c) { return "$mins min ago" }
+    if mins == 0 { "刚刚" } else { "$mins 分钟前" }
 }
